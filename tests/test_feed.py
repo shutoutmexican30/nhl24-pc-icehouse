@@ -1,4 +1,5 @@
 """Mod packages online: put there by packaging/publish_mod.py, found, asked about, downloaded and put in. GitHub is a small server here."""
+import functools
 import hashlib
 import http.server
 import json
@@ -135,10 +136,9 @@ def test_the_pop_up_decides(github, page, made, root, monkeypatch):  # noqa: F81
     assert ask["id"] == "Test mod 1" and ask["online"] and mods.inside(made.root) is None and not github.asked[1:]
     assert page.mod_answer("Test mod 1", "later") == {} and page.state()["mod"]["ask"] is None and "mod_skip" not in config.load(root)
     page._not_now.clear()
-    monkeypatch.setattr(page._game, "mine", lambda: True)                     # the game runs: it is not asked, and nothing goes in
-    assert page.state()["mod"]["ask"] is None
-    monkeypatch.undo()
-    monkeypatch.setattr(mods, "find", lambda *a: [])
+    with monkeypatch.context() as m:                                          # the game runs: it is not asked, and nothing goes in
+        m.setattr(page._game, "mine", lambda: True)
+        assert page.state()["mod"]["ask"] is None
     monkeypatch.setattr(mods, "SPARE", 0)
     assert page.mod_answer("Test mod 1", "yes") == {}
     there(page, "1")
@@ -164,6 +164,15 @@ def test_it_waits_for_the_game_to_close(github, page, made, monkeypatch):  # noq
     assert mods.inside(made.root) is None
     playing[0] = False
     there(page, "1")
+
+
+def test_every_drive_is_looked_at(page, made, tmp_path, monkeypatch):  # noqa: F811
+    os.makedirs(tmp_path / "drive" / "Center Ice" / "Center Ice")
+    monkeypatch.setattr(mods, "find", functools.partial(lambda find, folder, depth: find(folder, depth) if "drive" in folder else [], mods.find))
+    os.replace(made.p2, tmp_path / "drive" / "Center Ice" / "Center Ice" / "two.cimspkg")
+    monkeypatch.setattr(mods, "drives", lambda: [str(tmp_path / "drive")])
+    page._packages = (None, None, [])
+    wait(lambda: (page.state()["mod"]["ask"] or {}).get("id") == "Test mod 2")
 
 
 def test_a_zip_on_this_pc(page, made, tmp_path):  # noqa: F811

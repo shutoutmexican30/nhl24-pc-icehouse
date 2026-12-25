@@ -10,10 +10,19 @@ import zipfile
 
 import pytest
 
-from icehouse import api, engines, install
+from icehouse import api, engines, install, mods
 
 CSC = r"C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+
+@pytest.fixture(autouse=True)
+def sealed():
+    """No test sees the mod packages on this PC's drives, or those online."""
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(mods, "drives", lambda: [])
+        m.setenv("ICEHOUSE_MOD_RELEASES", "http://127.0.0.1:9/")
+        yield
 
 
 @pytest.fixture(scope="session")
