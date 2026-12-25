@@ -4,6 +4,7 @@ What changed in each version, for players.
 
 ## Next
 
+- PS4 Pro mode, on the Graphics tab, drawn in 1080p, 1440p or 4K. ICEHOUSE changes a few bytes of the game's program the way ICEHOUSE's V3.2 package does, because the picture goes black without that, and puts them back when you switch it off.
 - Mod packages (.cimspkg), such as the Center Ice mod: ICEHOUSE finds the newest one in your Downloads folder, checks that it fits your game, puts it in and reads every file back. A newer package goes in the place of the old one, and Take it out puts every file back.
 
 ## 0.1.0

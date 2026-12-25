@@ -13,7 +13,7 @@ import webbrowser
 import zipfile
 import zlib
 
-from . import __version__, archive, config, controls, dlss5, download, engines, home, install, launch, mods, nvidia, pc, report, roster, saves, update, xlsx
+from . import __version__, archive, config, controls, dlss5, download, engines, home, install, launch, mods, nvidia, pc, pro, report, roster, saves, update, xlsx
 
 RUNNING = "NHL 24 is running. Close it first."
 BUSY = "Something is still being installed."
@@ -207,7 +207,7 @@ class Api:
             "diag": bool(prefs["diag"]), "auto_rosters": bool(prefs["auto_rosters"]), "auto_ratings": bool(prefs["auto_ratings"]),
             "backup": bool(prefs["backup"]), "hide": bool(prefs["hide"]), "stable": bool(prefs["stable"]),
             "backups": backups,
-            "mod": self._mod_state(have, engine, prefs),
+            "mod": self._mod_state(have, engine, prefs), "pro_size": self._pro_size(),
             "tools": self._tools_state(have), "pc": {**self._pc, "free": pc.free_gb(game)}}
 
     def _runs(self, prefs):
@@ -643,6 +643,8 @@ class Api:
             prefs, settings = config.load(self._root), engines.config_file(engine)
             if prefs["backup"]:
                 saves.backup(self._root, engine, user)
+            if settings and config.read_engine(settings)["pro"]:     # another copy of the game, or one that was installed again
+                self._pro_on(settings)
             can = self._nvidia(engine, prefs) if settings else None
             if can and config.read_engine(settings)["dlss5"]:         # the folder may have moved since it was turned on
                 config.write_engine(settings, "dlss5_file", dlss5.file(self._root, prefs["dlss5_own"]) or "")
@@ -802,7 +804,58 @@ class Api:
                 raise ValueError("Your graphics card or this engine can't do that.")
             if not can["dlss5"]["source"]:
                 return self._start_job("engine", "Getting the DLSS 5 file", lambda: self._get_dlss5(path))
+        if name == "pro":
+            return self._set_pro(path, value)
         config.write_engine(path, name, value)
+
+    def _set_pro(self, path, value):
+        """The switch is in the engine's settings, the fix that keeps the picture is in the game (pro.py): first the game, so that the
+        engine never has it alone. What was there is kept in icehouse.json, one entry for each copy of the game."""
+        if value:
+            self._pro_on(path)
+        else:
+            config.write_engine(path, "pro", False)
+            kept = self._pro_kept()
+            if kept:
+                pro.off(pro.eboot(self._game_dir()), kept)
+                self._keep_pro(None)
+                if config.read_engine(path)["memory"] == pro.MEMORY:
+                    config.write_engine(path, "memory", kept.get("memory", 0))
+
+    def _pro_on(self, path):
+        game = pro.eboot(self._game_dir())
+        now = config.read_engine(path)["memory"]
+        kept, write = pro.on(game, self._pro_size(), self._pro_kept())
+        if now != pro.MEMORY:
+            kept.setdefault("memory", now)
+        self._keep_pro(kept)                       # before the write: a PC that goes off in between can still go back
+        write()
+        if isinstance(now, int) and now < pro.MEMORY:
+            config.write_engine(path, "memory", pro.MEMORY)
+        config.write_engine(path, "pro", True)
+
+    def _pro_size(self):
+        size = config.load(self._root).get("pro_size")
+        return size if size in pro.SIZES else pro.USUAL
+
+    def _pro_kept(self):
+        return (config.load(self._root).get("pro_kept") or {}).get(os.path.normcase(self._game_dir()))
+
+    def _keep_pro(self, kept):
+        all_kept = {**(config.load(self._root).get("pro_kept") or {}), os.path.normcase(self._game_dir()): kept}
+        config.update(self._root, pro_kept={k: v for k, v in all_kept.items() if v} or None)
+
+    @_answer
+    def set_pro_size(self, size):
+        """The size of the picture that the game draws in PS4 Pro mode."""
+        if size not in pro.SIZES:
+            raise ValueError("Unknown setting.")
+        self._free()
+        engine = engines.chosen(self._root)
+        path = engines.config_file(engine)
+        config.update(self._root, pro_size=size)
+        if engine["installed"] and path and config.read_engine(path)["pro"]:
+            self._pro_on(path)
 
     def _nvidia(self, engine, prefs=None):
         """What the graphics card and this engine can do; None when the engine has none of it."""

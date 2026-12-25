@@ -107,6 +107,7 @@ def read_engine(path):
     out["display"] = "window" if not gpu.get("full_screen") else \
         "fullscreen" if gpu.get("full_screen_mode") == "Fullscreen" else "borderless"
     out["size"] = next((n for n, wh in SIZES.items() if wh == size), f"{size[0]}x{size[1]}")
+    out["memory"] = _section(data, "General").get("extra_dmem_in_mbytes", 0)
     out["vsync"] = gpu.get("present_mode", "Mailbox") == "Fifo"
     # RCAS attenuation: 0 is the sharpest, 1000 (one stop) the softest that we offer. Switched off counts as 0 %.
     att = gpu.get("rcas_attenuation", 250)
@@ -124,6 +125,8 @@ def read_engine(path):
 
 def engine_changes(name, value):
     """One setting of the page -> [(section, key, value)]. ValueError for anything we don't know."""
+    if name == "memory" and isinstance(value, int) and not isinstance(value, bool) and value >= 0:
+        return [("General", "extra_dmem_in_mbytes", value)]
     if name in SWITCHES and isinstance(value, bool):
         s, k, _ = SWITCHES[name]
         return [(s, k, value)]

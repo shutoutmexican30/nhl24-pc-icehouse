@@ -339,7 +339,7 @@ def _copy(src, dst, n):
         n -= len(data)
 
 
-def _own(path):
+def own(path):
     """A file that is linked into another copy of the game gets its own bytes first, so only this game changes."""
     if os.path.isfile(path) and os.stat(path).st_nlink > 1:
         shutil.copy2(path, path + ".own")
@@ -468,7 +468,7 @@ def _put_in(root, path, m, odd, say, stop):
                 if f["Action"] == "delete":
                     os.remove(target)
                     continue
-                _own(target)
+                own(target)
                 _write(root, package, f, stop, count)
         there = [f for f in files if f["Action"] != "delete"]
         count = _Count(say, "Reading every file back", sum(f["ModSize"] for f in there))
@@ -508,7 +508,7 @@ def remove(root, take_rosters_out, say):
                 if os.path.exists(path):
                     os.remove(path)
                 continue
-            _own(path)
+            own(path)
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, "r+b" if os.path.exists(path) else "w+b") as out:
                 for at, n, where in e.get("Saved") or []:
