@@ -196,12 +196,16 @@ const P = {
   },
   multi: () => `<div class="page"><section class="card soon multi"><i class="tag">Under construction</i><h2>Multiplayer</h2><p>Online play for NHL 24 is being built. It is not in version ${esc(S.version)} yet; a launcher update brings it to this tab.</p><p>News comes on our Discords first.</p><div class="links">${discords()}</div></section></div>`,
   updates() {
-    const dis = held(), m = S.mod, n = m?.new, now = m?.in, named = (x) => `${esc(x.name)} ${esc(x.version)}`;
+    const dis = held(), m = S.mod, n = m?.new, o = m?.online, g = S.mod_get, now = m?.in, named = (x) => `${esc(x.name)} ${esc(x.version)}`;
     const mod = !m ? '' : card('Mod packages', '', (now ? set(named(now), now.whole ? 'In your game' : '<span class="err">Only went in halfway. Take it out to put your files back</span>', act('mod_remove', 'Take it out', now.whole ? 'btn s' : 'btn main', dis)) : '')
-      + (n && !n.same ? set(named(n), `${now ? 'Ready to go in, in its place' : 'Ready to go in'}: ${n.files} files, ${size(n.size)}`, act('mod_install', now ? 'Update' : 'Install', !now || now.whole ? 'btn main' : 'btn s', dis)) : '')
+      + (n && !n.same ? set(named(n), `${now ? 'Ready to go in, in its place' : 'Ready to go in'}: ${n.zip ? 'a zip' : `${n.files} files`}, ${size(n.size)}`, act('mod_install', now ? 'Update' : 'Install', !now || now.whole ? 'btn main' : 'btn s', dis)) : '')
+      + (g ? set(esc(g.text), share(g) === null ? 'You can play meanwhile' : `${size(g.done)} of ${size(g.total)}. You can play meanwhile`, act('mod_get_stop', 'Cancel', 'btn s')) + (share(g) === null ? '' : `<div class="meter"><i style="width:${share(g)}%"></i></div>`)
+        : o ? set(named(o), `${now ? 'A newer one is online' : 'Online'}, ${size(o.size)}`, act('mod_get', now ? 'Update' : 'Download and install', 'btn main', dis)) : '')
+      + (S.mod_get_problem ? `<p class="pp err">${esc(S.mod_get_problem)}</p>` : '')
+      + pref('ask_mods', 'Tell me about new mod packages', 'Asks when a newer one is out. You decide')
       + (m.other_engine ? set('Engine for this mod', "Its patches of the game only work with the engine in the game's folder", act('mod_engine', 'Use that engine', 'btn s', dis)) : '')
-      + set('Another package', n ? 'The newest one in Downloads is shown here' : 'None in your Downloads folder', act('mod_choose', 'Choose file', 'btn s', dis))
-      + (S.job?.kind === 'mod' ? `<p class="pp">${esc(S.job.text)}${share(S.job) === null ? '' : `, ${share(S.job)}%`}</p><div class="meter${share(S.job) === null ? ' unknown' : ''}"><i style="width:${share(S.job) ?? 0}%"></i></div>${S.job.fixed ? '' : `<p class="pp">${act('cancel', 'Cancel', 'btn s')}</p>`}` : S.problem ? `<p class="pp err">${esc(S.problem)}</p>` : `<p class="pp">For .cimspkg files, such as the Center Ice mod. Taking one out puts every file back.</p>`));
+      + set('Another package', n ? 'The newest one on this PC is shown here' : 'None found on this PC', act('mod_choose', 'Choose file', 'btn s', dis))
+      + (S.job?.kind === 'mod' ? `<p class="pp">${esc(S.job.text)}${share(S.job) === null ? '' : `, ${share(S.job)}%`}</p><div class="meter${share(S.job) === null ? ' unknown' : ''}"><i style="width:${share(S.job) ?? 0}%"></i></div>${S.job.fixed ? '' : `<p class="pp">${act('cancel', 'Cancel', 'btn s')}</p>`}` : S.problem ? `<p class="pp err">${esc(S.problem)}</p>` : `<p class="pp">For .cimspkg files and zips of them, such as the Center Ice mod. Taking one out puts every file back.</p>`));
     const eng = !S.main_installed ? ['Not installed', act('get_engine', 'Install', 'btn s', dis)]
       : S.engine_update ? [`v${esc(S.newest)} is out${S.main_version ? `, you have v${esc(S.main_version)}` : ''}`, act('get_engine', 'Update', 'btn main', dis)]
       : [`${S.main_version ? `v${esc(S.main_version)}, ` : ''}${S.newest ? 'up to date' : 'could not check'}`, act('check_engine', 'Check again', 'btn s', dis)];
@@ -263,7 +267,7 @@ let asking = false;
 async function refresh(force) {
   if (asking && !force) return;
   asking = true;
-  try { S = await pywebview.api.state(); draw(force); } finally { asking = false; }
+  try { S = await pywebview.api.state(); draw(force); offerBox(); } finally { asking = false; }
 }
 function say(text, bad) { note = { text, bad }; clearTimeout(noteTimer); noteTimer = setTimeout(() => { note = null; if (S) top(); }, bad ? 9000 : 4000); if (S) top(); }
 async function call(name, ...args) {
@@ -283,9 +287,9 @@ async function doAct(name, value) {
   if (r.name) say(`${r.name} is in the logs folder. Nothing was sent.`);
 }
 let back = null;
-function box(title, body, buttons) {
+function box(title, body, buttons, close = true) {
   back = document.activeElement;
-  $('#modal').innerHTML = `<section class="card box" role="dialog" aria-modal="true" aria-label="${title}"><div class="head"><h2>${title}</h2></div>${body}<div class="foot">${buttons}<button class="btn push" data-close>Close</button></div></section>`;
+  $('#modal').innerHTML = `<section class="card box" role="dialog" aria-modal="true" aria-label="${title}"><div class="head"><h2>${title}</h2></div>${body}<div class="foot">${buttons}${close ? '<button class="btn push" data-close>Close</button>' : ''}</div></section>`;
   $('#modal').hidden = false; $('#modal').querySelector('button').focus();
 }
 function closeBox() { $('#modal').hidden = true; $('#modal').innerHTML = ''; if (back?.isConnected) back.focus(); }
@@ -313,6 +317,13 @@ async function modBox(name) {
   const r = await call(name); if (!r.ask) return;
   box(name === 'mod_install' ? 'Put this mod in your game?' : 'Take the mod out?', `<p>${esc(r.ask)}</p>`, `<button class="btn main" data-modyes="${name}">${name === 'mod_install' ? 'Put it in' : 'Take it out'}</button>`);
 }
+let offered = '';
+function offerBox() {                                       // a new mod package: once, and not over another box
+  const a = S.mod?.ask;
+  if (!a || offered === a.id || !$('#modal').hidden) return;
+  offered = a.id;
+  box(esc(a.title), `<p>${esc(a.text)}</p>`, `<button class="btn main" data-offer="yes">${a.online ? 'Download and install' : S.mod.in ? 'Update now' : 'Install now'}</button><button class="btn" data-offer="later">Not now</button><button class="btn" data-offer="skip">Skip this version</button>`, false);
+}
 async function start(yes) {
   const r = await call('play', !!yes);
   if (r.ask) box('Before you play', `<p>${esc(r.ask)}</p>`, '<button class="btn main" data-playyes>Play anyway</button>');
@@ -326,6 +337,7 @@ addEventListener('click', async (e) => {
   if (t.id === 'play') { t.disabled = true; return start(); }
   if ('close' in d) return closeBox();
   if ('playyes' in d) { closeBox(); return start(true); }
+  if (d.offer) { closeBox(); return call('mod_answer', offered, d.offer); }
   if (d.modyes) { closeBox(); return call(d.modyes, true); }
   if (d.restore) { closeBox(); const r = await call('restore', d.restore); if (!r.error) say(DONE.restore); return; }
   if ('custom' in d) return customBox();

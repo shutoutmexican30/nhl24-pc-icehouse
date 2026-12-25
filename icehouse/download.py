@@ -25,7 +25,7 @@ class Cancelled(Exception):
     pass
 
 
-def _open(url, start=0, accept="application/octet-stream"):
+def open_url(url, start=0, accept="application/octet-stream"):
     headers = {"User-Agent": f"ICEHOUSE-launcher/{__version__}", "Accept": accept}       # nothing about the player
     if start:
         headers["Range"] = f"bytes={start}-"
@@ -42,15 +42,15 @@ def release(data, asset=ASSET):
     raise ValueError("The newest nhl24pc release has no Windows zip with a checksum.")
 
 
-def _answer(url):
-    with _open(url, accept="application/vnd.github+json") as r:
+def answer(url):
+    with open_url(url, accept="application/vnd.github+json") as r:
         return json.loads(r.read(2 * 1024 * 1024).decode("utf-8"))
 
 
 def ours():
     """Our own newest release; None when there is none (or no launcher in it)."""
     try:
-        return release(_answer(os.environ.get("ICEHOUSE_OWN_RELEASES") or OURS), LAUNCHER)
+        return release(answer(os.environ.get("ICEHOUSE_OWN_RELEASES") or OURS), LAUNCHER)
     except urllib.error.HTTPError as e:
         if e.code != 404:
             raise
@@ -61,7 +61,7 @@ def ours():
 
 def latest():
     """HajDEO's newest engine: only for a launcher that has none inside, which is one run from source."""
-    return release(_answer(os.environ.get("ICEHOUSE_RELEASES") or RELEASES))
+    return release(answer(os.environ.get("ICEHOUSE_RELEASES") or RELEASES))
 
 
 def packed_engine():
@@ -99,11 +99,11 @@ def fetch(folder, info, progress=None, cancel=None):
     part = f"{final}.{info['sha256'][:12]}.part"
     start = os.path.getsize(part) if os.path.isfile(part) else 0
     try:
-        r = _open(info["url"], start)
+        r = open_url(info["url"], start)
     except urllib.error.HTTPError as e:
         if not start or e.code != 416:
             raise
-        start, r = 0, _open(info["url"])
+        start, r = 0, open_url(info["url"])
     with r:
         if start and r.status != 206:                          # the server sent the whole file
             start = 0

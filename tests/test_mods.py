@@ -314,6 +314,7 @@ def done(a):
 
 
 def test_the_updates_tab(page, made, root):
+    wait(lambda: page.state()["mod"]["new"])
     mod = page.state()["mod"]
     assert mod["in"] is None and mod["new"]["name"] == "Test mod" and mod["new"]["file"] == "one.cimspkg" and not mod["new"]["same"]
     assert "changes 5 files" in page.mod_install()["ask"] and mods.inside(made.root) is None
@@ -322,6 +323,7 @@ def test_the_updates_tab(page, made, root):
     mod = page.state()["mod"]
     assert mod["in"] == {"name": "Test mod", "version": "1", "whole": True} and mod["new"]["same"]
     config.update(root, mod=made.p2)
+    wait(lambda: page.state()["mod"]["new"]["version"] == "2")
     assert page.state()["mod"]["new"]["version"] == "2" and "in the place of Test mod 1" in page.mod_install()["ask"]
     assert page.mod_install(True) == {}
     done(page)

@@ -11,9 +11,11 @@ import datetime
 import hashlib
 import json
 import os
+import re
 import shutil
 import struct
 import threading
+import zipfile
 import zlib
 
 from . import config
@@ -69,7 +71,7 @@ def read(path):
         if head[:4] == b"\x7fCNT":
             raise Problem("This is a PS4 game or update, not a mod package. ICEHOUSE installs those from your PKG folder.")
         if head[:2] == b"PK":
-            raise Problem(f"This is a zip. Unzip it first, then choose the {EXT} file in it.")
+            raise Problem(f"This is a zip without a {EXT} file in it.")
         if head != MAGIC:
             raise Problem(f"This isn't a mod package ({EXT}).")
         if size < 32:
@@ -113,14 +115,64 @@ _facts = {}                                 # (path, size, time) -> what the pag
 _inside = {}                                # the same for the package in the game
 
 
+def _zipped(path):
+    """The largest package in a zip, or None."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            return max((i for i in z.infolist() if i.filename.lower().endswith(EXT)), key=lambda i: i.file_size, default=None)
+    except (OSError, zipfile.BadZipFile, ValueError, NotImplementedError):
+        return None
+
+
+def unzip(path, folder, say, stop):
+    """The package out of a zip, into this folder. Its list is at its end, so it has to be whole before anything can be read."""
+    one = _zipped(path)
+    if not one:
+        raise Problem(f"There is no {EXT} file in this zip.")
+    os.makedirs(folder, exist_ok=True)
+    free = shutil.disk_usage(folder).free
+    if free < one.file_size + SPARE:
+        raise Problem(f"Not enough space on the drive: unzipping the package needs {_gb(one.file_size + SPARE)}, {_gb(free)} are free.")
+    out = os.path.join(folder, "from zip" + EXT)
+    count = _Count(say, "Unzipping the package", one.file_size)
+    try:
+        with zipfile.ZipFile(path) as z, z.open(one) as src, open(out, "wb") as dst:
+            while data := src.read(PIECE):
+                if stop.is_set():
+                    raise Cancelled
+                dst.write(data)
+                count(len(data))
+    except BaseException as e:
+        if os.path.exists(out):
+            os.remove(out)
+        if isinstance(e, (zipfile.BadZipFile, zlib.error, EOFError)):
+            raise Problem("The zip is damaged. Download it again.") from e
+        raise
+    return out
+
+
 def facts(path):
+    """What the page shows of a package, or of a zip with one in it (of that only what its name says)."""
     at = os.stat(path)
     key = (path, at.st_size, at.st_mtime_ns)
+    if key not in _facts and path.lower().endswith(".zip"):
+        one = _zipped(path)
+        if one:
+            stem = one.filename.replace("\\", "/").split("/")[-1][:-len(EXT)]
+            m = re.fullmatch(r"(.*?)[ _-]*v?(\d[\d.]*)", stem)
+            version = m[2].strip(".") if m and m[1] else ""
+            dated = re.fullmatch(r"(\d{4})\.(\d\d?)\.(\d\d?)", version)
+            _facts[key] = {"file": path, "name": m[1] if version else stem, "version": version, "size": one.file_size, "zip": True, "notes": "",
+                           "created": "{}-{:0>2}-{:0>2}".format(*dated.groups()) if dated else "", "requires": "", "files": 0, "need": 0}
+        else:
+            _facts[key] = None
+    if key in _facts and _facts[key] is None:
+        raise Problem(f"There is no {EXT} file in this zip.")
     if key not in _facts:
         m = read(path)
         _facts[key] = {"file": path, "name": str(m.get("Name") or "Mod"), "version": str(m.get("Version") or ""), "size": at.st_size,
                        "created": str(m.get("Created") or ""), "notes": str(m.get("Notes") or ""), "requires": str(m.get("Requires") or ""),
-                       "files": len(m["Files"]), "need": need(m)}
+                       "files": len(m["Files"]), "need": need(m), "zip": False}
     return _facts[key]
 
 
@@ -135,7 +187,7 @@ def find(folder, depth=DEPTH):
                     if e.is_dir(follow_symlinks=False):
                         if deep < depth:
                             todo.append((e.path, deep + 1))
-                    elif e.name.lower().endswith(EXT):
+                    elif e.name.lower().endswith((EXT, ".zip")):
                         out.append(e.path)
         except OSError:
             continue
@@ -145,7 +197,21 @@ def find(folder, depth=DEPTH):
             good.append(facts(path))
         except (OSError, Problem):
             continue
-    return sorted(good, key=lambda f: (_date(f["created"]), f["version"]), reverse=True)
+    return in_order(good)
+
+
+def in_order(packages):
+    """The newest first; of the same one, a package before a zip."""
+    return sorted(packages, key=lambda f: (_date(f["created"]).date(), f["version"], not f["zip"]), reverse=True)
+
+
+def drives():
+    """The PC's own drives."""
+    if os.name != "nt":
+        return []
+    import ctypes
+    k32 = ctypes.windll.kernel32
+    return [f"{c}:\\" for i, c in enumerate("ABCDEFGHIJKLMNOPQRSTUVWXYZ") if k32.GetLogicalDrives() >> i & 1 and k32.GetDriveTypeW(f"{c}:\\") == 3]
 
 
 def _date(text):
