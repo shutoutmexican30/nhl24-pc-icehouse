@@ -447,7 +447,8 @@ class Api:
     @_answer
     def check_engine(self):
         self._check()
-        self._online = feed.newest()
+        with contextlib.suppress(Exception):               # the engine's news counts, also when the mod packages can't be reached
+            self._online = feed.newest()
 
     @_answer
     def update_launcher(self):

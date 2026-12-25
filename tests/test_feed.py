@@ -187,3 +187,8 @@ def test_a_zip_on_this_pc(page, made, tmp_path):  # noqa: F811
     assert page.mod_answer(ask["id"], "yes") == {}
     there(page, "2")
     assert {k: v for k, v in tree(made.root).items() if "cims_mod_backup" not in k} == made.two and os.listdir(os.path.join(page._root, "mods")) == []
+
+
+def test_the_engine_is_checked_without_the_feed(page, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(page, "_check", lambda: None)
+    assert page.check_engine() == {}                                          # nothing answers at the packages' address
